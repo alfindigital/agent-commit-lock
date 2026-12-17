@@ -16,7 +16,7 @@ test('guard.js speaks the PreToolUse hook protocol', () => {
 
   const blocked = hook('git add -A');
   assert.strictEqual(blocked.status, 2);
-  assert.match(blocked.stderr, /agent-git-guard/);
+  assert.match(blocked.stderr, /agent-commit-lock/);
 
   const warned = hook('git switch main');
   assert.strictEqual(warned.status, 0);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * agent-git-guard: PreToolUse hook for Claude Code and Codex CLI.
+ * agent-commit-lock: PreToolUse hook for Claude Code and Codex CLI.
  *
  * Reads the hook event (JSON) on stdin. In repos marked with `node install.js`, it blocks git commands
  * that let one agent sweep up, rewrite or throw away another agent's work.
@@ -17,12 +17,12 @@ const { evaluate } = require('./lib/rules');
 function main(text) {
   let event;
   try { event = JSON.parse(text || '{}'); } catch {
-    process.stderr.write('agent-git-guard: hook input is not JSON; allowing.\n');
+    process.stderr.write('agent-commit-lock: hook input is not JSON; allowing.\n');
     return 0;
   }
   let verdict;
   try { verdict = evaluate(event); } catch (e) {
-    process.stderr.write(`agent-git-guard: internal error (${e && e.message}); allowing.\n`);
+    process.stderr.write(`agent-commit-lock: internal error (${e && e.message}); allowing.\n`);
     return 0;
   }
   if (verdict.action === 'block') {

@@ -1,8 +1,8 @@
-# agent-git-guard
+# agent-commit-lock
 
 Run several AI coding agents (Claude Code, Codex, ...) in **one git repository** without them wiping out each other's work.
 
-![agent-git-guard demo: git add -A, commit -a and reset --hard are blocked; a commit without the lock is refused; with the lock token it goes through and the other agent's file is untouched](assets/demo.gif)
+![agent-commit-lock demo: git add -A, commit -a and reset --hard are blocked; a commit without the lock is refused; with the lock token it goes through and the other agent's file is untouched](assets/demo.gif)
 
 <sub>Replay of a real run on 22 Nov 2026: messages are the tool's real output, trimmed, with paths shortened.</sub>
 
@@ -13,7 +13,7 @@ When two agents share a working tree, the usual damage comes from a few habits t
 - `git reset --hard`, `git checkout .`, `git clean -f`, `git stash` — silently throws away the other agent's uncommitted edits
 - `--no-verify` — skips the hooks that were supposed to catch all this
 
-agent-git-guard has two parts, zero dependencies (plain Node ≥ 20):
+agent-commit-lock has two parts, zero dependencies (plain Node ≥ 20):
 
 | Part | What it does |
 |---|---|
@@ -25,10 +25,10 @@ It only acts on repositories you opt in. Everywhere else it does nothing.
 ## Install
 
 ```sh
-git clone https://github.com/alfindigital/agent-git-guard ~/agent-git-guard
+git clone https://github.com/alfindigital/agent-commit-lock ~/agent-commit-lock
 cd /path/to/your/repo
-node ~/agent-git-guard/install.js                 # guard only
-node ~/agent-git-guard/install.js --require-lock  # guard + commit lock
+node ~/agent-commit-lock/install.js                 # guard only
+node ~/agent-commit-lock/install.js --require-lock  # guard + commit lock
 ```
 
 `install.js` writes a marker into the repo's `.git` directory (nothing is committed) and prints the hook snippet for your agents. Register it once per agent:
@@ -39,7 +39,7 @@ node ~/agent-git-guard/install.js --require-lock  # guard + commit lock
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash|PowerShell", "hooks": [{ "type": "command", "command": "node \"/home/you/agent-git-guard/guard.js\"" }] }
+      { "matcher": "Bash|PowerShell", "hooks": [{ "type": "command", "command": "node \"/home/you/agent-commit-lock/guard.js\"" }] }
     ]
   }
 }
@@ -49,7 +49,7 @@ node ~/agent-git-guard/install.js --require-lock  # guard + commit lock
 
 Any other agent that can run a command before a shell tool call and honour "exit code 2 = blocked, reason on stderr" works the same way.
 
-Turn it off again: `node ~/agent-git-guard/install.js --uninstall`.
+Turn it off again: `node ~/agent-commit-lock/install.js --uninstall`.
 
 ## What gets blocked
 
@@ -73,9 +73,9 @@ The parser is a real shell tokenizer, not a regex over the whole string: `git co
 ## Using the commit lock
 
 ```sh
-node ~/agent-git-guard/agent-lock.js acquire --name fix-login     # ACQUIRED token=fix-login-1a2b3c4d ttl=30min  (exit 3 if someone else holds it)
+node ~/agent-commit-lock/agent-lock.js acquire --name fix-login     # ACQUIRED token=fix-login-1a2b3c4d ttl=30min  (exit 3 if someone else holds it)
 AGENT_LOCK_TOKEN=fix-login-1a2b3c4d git commit -m "fix login" -- src/login.js
-node ~/agent-git-guard/agent-lock.js release --token fix-login-1a2b3c4d
+node ~/agent-commit-lock/agent-lock.js release --token fix-login-1a2b3c4d
 ```
 
 PowerShell: `$env:AGENT_LOCK_TOKEN="fix-login-1a2b3c4d"; git commit -m "fix login" -- src/login.js`
@@ -95,7 +95,7 @@ Add something like this to `AGENTS.md` / `CLAUDE.md`, so they cooperate instead 
 This repo is shared by several AI agents.
 - Stage and commit only your own paths: `git add <path>`, `git commit -m "..." -- <path>`.
 - Never amend, force-push, reset --hard, clean, or stash other people's changes.
-- Before committing: `node ~/agent-git-guard/agent-lock.js acquire --name <task>`; commit with AGENT_LOCK_TOKEN=<token>; release afterwards. Exit 3 = someone else is committing: wait.
+- Before committing: `node ~/agent-commit-lock/agent-lock.js acquire --name <task>`; commit with AGENT_LOCK_TOKEN=<token>; release afterwards. Exit 3 = someone else is committing: wait.
 ```
 
 ## Tested with a real agent

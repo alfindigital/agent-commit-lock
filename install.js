@@ -15,7 +15,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { repoInfo, CONFIG_NAME } = require('./lib/repo');
 
-const MARK = '# agent-git-guard pre-commit';
+const MARK = '# agent-commit-lock pre-commit';
 const slash = (p) => p.replace(/\\/g, '/');
 
 function hooksDir(info) {
@@ -87,7 +87,7 @@ function run(argv, log = (s) => process.stdout.write(`${s}\n`)) {
   if (flags.has('--uninstall')) {
     if (fs.existsSync(config)) fs.unlinkSync(config);
     uninstallHook(info, log);
-    log(`agent-git-guard is off for ${info.top}`);
+    log(`agent-commit-lock is off for ${info.top}`);
     return 0;
   }
   const requireLock = flags.has('--require-lock');
