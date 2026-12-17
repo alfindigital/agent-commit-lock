@@ -49,6 +49,12 @@ test('install --require-lock: commits need the lock token', () => {
   assert.notStrictEqual(refused.status, 0);
   assert.match(refused.stderr, /not holding it/);
 
+  // the guard refuses it too: sandboxed agents on Windows can end up with a pre-commit hook that never runs
+  const early = node('guard.js', [], { env: { ...GIT_ENV, AGENT_LOCK_TOKEN: '', AGENT_LOCK_BYPASS: '' },
+    input: JSON.stringify({ tool_name: 'Bash', cwd: repo, tool_input: { command: 'git commit -m b -- b.txt' } }) });
+  assert.strictEqual(early.status, 2);
+  assert.match(early.stderr, /not holding it/);
+
   const acq = node('agent-lock.js', ['acquire', '-C', repo, '--name', 'e2e']);
   assert.strictEqual(acq.status, 0, acq.stderr);
   const token = /token=(\S+)/.exec(acq.stdout)[1];
@@ -89,4 +95,24 @@ test('the lock is shared across worktrees of one repo', () => {
   const fromWt = node('agent-lock.js', ['check', '-C', wt]);
   assert.strictEqual(fromWt.status, 3);
   assert.match(fromWt.stdout, /main-tree/);
+});
+
+test('the lock works where Node cannot read git\'s output, as in Codex\'s Windows sandbox', () => {
+  const repo = makeRepo();
+  const wt = `${repo}-wt`;
+  const sub = path.join(repo, 'src', 'deep');
+  git(repo, ['worktree', 'add', '-q', '-b', 'side', wt]);
+  fs.mkdirSync(sub, { recursive: true });
+  const noGit = { env: { ...process.env, PATH: repo } }; // a PATH without git: the spawn itself fails, like EPERM in the sandbox
+
+  const acq = node('agent-lock.js', ['acquire', '-C', sub, '--name', 'sandboxed'], noGit);
+  assert.strictEqual(acq.status, 0, acq.stderr);
+  // with or without git, from the main tree or a linked worktree: the same lock
+  for (const [dir, opts] of [[repo, {}], [wt, {}], [wt, noGit]]) {
+    assert.match(node('agent-lock.js', ['status', '-C', dir], opts).stdout, /HELD sandboxed/);
+  }
+  assert.strictEqual(node('agent-lock.js', ['status', '-C', path.parse(repo).root], noGit).status, 1, 'not a repo');
+
+  const inst = node('install.js', [repo, '--require-lock'], noGit);
+  assert.strictEqual(inst.status, 1, 'core.hooksPath is unknown without git, so the installer must not guess');
 });

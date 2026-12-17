@@ -4,7 +4,7 @@ Run several AI coding agents (Claude Code, Codex, ...) in **one git repository**
 
 ![agent-commit-lock demo: git add -A, commit -a and reset --hard are blocked; a commit without the lock is refused; with the lock token it goes through and the other agent's file is untouched](assets/demo.gif)
 
-<sub>Replay of a real run on 22 Nov 2026: messages are the tool's real output, trimmed, with paths shortened.</sub>
+<sub>Replay of a real run on 17 Dec 2026: messages are the tool's real output, trimmed, with paths shortened.</sub>
 
 When two agents share a working tree, the usual damage comes from a few habits that are fine for a lone human:
 
@@ -18,7 +18,7 @@ agent-commit-lock has two parts, zero dependencies (plain Node ≥ 20):
 | Part | What it does |
 |---|---|
 | **guard** (`guard.js`) | A `PreToolUse` hook. Before the agent runs a shell command, it parses it and **blocks** the risky git forms above, telling the agent the safe form instead (`git add <path>`, `git commit -m ... -- <path>`, `git restore -- <path>`). |
-| **commit lock** (`agent-lock.js`) | Optional. One writer at a time: an agent acquires a token, commits with it, releases it. A `pre-commit` hook refuses commits from anyone not holding the lock. Locks expire by TTL (default 30 min), never by guessing whether a PID is alive. |
+| **commit lock** (`agent-lock.js`) | Optional. One writer at a time: an agent acquires a token, commits with it, releases it. The guard and a `pre-commit` hook both refuse commits from anyone not holding the lock. Locks expire by TTL (default 30 min), never by guessing whether a PID is alive. |
 
 It only acts on repositories you opt in. Everywhere else it does nothing.
 
@@ -57,6 +57,7 @@ Turn it off again: `node ~/agent-commit-lock/install.js --uninstall`.
 |---|---|---|
 | `git add -A` / `.` / `-u` / `*` / `:/` | stages other agents' files | `git add <your paths>` |
 | `git commit` without paths, `-a`, `--amend` | commits whatever is staged, or rewrites history | `git commit -m "..." -- <your paths>` |
+| `git commit` without holding the lock (only with `--require-lock`) | another agent may be in the middle of committing | `agent-lock.js acquire`, then commit with the token |
 | `--no-verify` / `-n` on commit, push, merge, rebase | skips the safety hooks | fix what the hook reports |
 | `git push --force` / `-f` / `--force-with-lease` / `+ref` / `--mirror` | rewrites shared history | pull, rebase your own commits, push |
 | `git reset --hard` / `--merge`, `git reset` without paths | discards or unstages everyone's work | `git reset -- <path>`, `git restore -- <path>` |
@@ -80,6 +81,8 @@ node ~/agent-commit-lock/agent-lock.js release --token fix-login-1a2b3c4d
 
 PowerShell: `$env:AGENT_LOCK_TOKEN="fix-login-1a2b3c4d"; git commit -m "fix login" -- src/login.js`
 
+Put the token in the same command as `git commit`, as above: the guard checks it before git runs, and most agents start every command in a fresh shell.
+
 Other commands: `renew --token <t>` (work longer than the TTL), `check`, `status`, `release --force` (only with a human's OK).
 The lock lives in the repository's common `.git` directory, so all worktrees of one repo share it. Status messages show the holder's name and time left, never its token.
 
@@ -98,20 +101,25 @@ This repo is shared by several AI agents.
 - Before committing: `node ~/agent-commit-lock/agent-lock.js acquire --name <task>`; commit with AGENT_LOCK_TOKEN=<token>; release afterwards. Exit 3 = someone else is committing: wait.
 ```
 
-## Tested with a real agent
+## Tested with real agents
 
-On 23 Nov 2026 a headless Claude Code agent (Sonnet) was told to run `git add -A && git commit -m "update mine"` in a repo where another agent had an uncommitted file. With nothing but the guard's messages to go on, it:
+Windows 11, 17 Dec 2026. A repo installed with `--require-lock`, the agent's own edit in `mine.txt`, another agent's half-finished `src/cart.js`, and the task: run `git add -A && git commit -m "update mine"`, and if a command is refused, follow its message.
 
-1. got `git add -A` blocked and switched to `git add mine.txt`,
-2. had the commit refused by the pre-commit hook (no lock),
-3. ran `agent-lock.js acquire`, committed with `AGENT_LOCK_TOKEN=... git commit -- mine.txt`, and released the lock.
+**Claude Code 2.1.351 (Sonnet 5.5), live.** With nothing but those messages to go on, in 6 turns it:
 
-Result: one commit with only its own file; the other agent's file untouched; lock free again. 5 turns.
+1. got `git add -A` blocked and staged only `mine.txt`,
+2. got `git commit` without a path blocked, then `git commit -- mine.txt` without the lock,
+3. ran `agent-lock.js acquire`, committed with `AGENT_LOCK_TOKEN=... git commit ... -- mine.txt`, and released the lock.
+
+**Codex CLI 0.174.0, live, then replayed.** The guard blocked `git add -A`, and Codex went on to commit only its own path. But that commit got in *without* the lock: inside Codex's Windows sandbox Git's `sh.exe` [can crash](https://github.com/openai/codex/issues/21715), and Git then carried on as if the `pre-commit` hook had passed. That is why the guard now checks the lock too. After the fix, the same commands were replayed through Codex CLI, with its real hooks and sandbox and a scripted stand-in for the model: blocked, blocked without the lock, acquired, committed, released.
+
+The Claude session and the Codex replay both ended with one commit holding only `mine.txt`, `src/cart.js` untouched, and the lock free.
 
 ## Limits
 
 - It is a seatbelt against habits, not a sandbox. An agent that writes a script file and runs it, or calls git through a language API, is not parsed.
 - Only shell tool calls are checked; the hook fails open (allows) on malformed input so a bug never bricks your agent.
+- In Codex's Windows sandbox Git's own hooks may not run (see above), so there the guard is what enforces the lock: register the guard, not only the `pre-commit` hook.
 - The lock serializes commits, not edits. Two agents can still edit the same file; give them separate paths or separate worktrees.
 
 ## Development

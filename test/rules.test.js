@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { evaluate } = require('../lib/rules');
 const { commands } = require('../lib/shell');
+const lock = require('../lib/lock');
 const { makeRepo, git } = require('./helpers');
 
 const repo = makeRepo();
@@ -86,6 +87,31 @@ test('a merge can be concluded without paths', () => {
   fs.writeFileSync(path.join(r, '.git', 'MERGE_HEAD'), git(r, ['rev-parse', 'HEAD']));
   assert.strictEqual(action('git commit --no-edit', r), 'allow');
   assert.strictEqual(action('git commit --amend', r), 'block');
+});
+
+test('repos that need the lock: a commit without it is blocked before git runs', () => {
+  const r = makeRepo({ requireLock: true });
+  const at = (command, env = {}) => evaluate({ tool_name: 'Bash', cwd: r, tool_input: { command } }, env);
+  const commit = 'git commit -m x -- a.txt';
+
+  assert.match(at(commit).message, /need the commit lock[\s\S]*agent-lock\.js" acquire/);
+  assert.match(at(`AGENT_LOCK_TOKEN=old ${commit}`).message, /does not match an active lock/);
+
+  const { token } = lock.acquire(path.join(r, '.git'), { name: 'me' });
+  for (const c of [
+    `AGENT_LOCK_TOKEN=${token} ${commit}`, `export AGENT_LOCK_TOKEN="${token}" && ${commit}`, `bash -c 'AGENT_LOCK_TOKEN=${token} ${commit}'`,
+    `$env:AGENT_LOCK_TOKEN="${token}"; ${commit}`, `$env:AGENT_LOCK_TOKEN = '${token}'; ${commit}`,
+    'git status', 'git add a.txt', 'git commit --dry-run -- a.txt',
+    // cannot be judged before the command runs: left to the pre-commit hook
+    `AGENT_LOCK_TOKEN=$T ${commit}`, `node agent-lock.js acquire --token t1 && AGENT_LOCK_TOKEN=t1 ${commit}`, `AGENT_LOCK_BYPASS="hotfix" ${commit}`,
+  ]) assert.strictEqual(at(c).action, 'allow', c);
+  assert.strictEqual(at(commit, { AGENT_LOCK_TOKEN: token }).action, 'allow', 'token from the agent\'s own environment');
+
+  const other = at(commit);
+  assert.match(other.message, /held by me/);
+  assert.ok(!other.message.includes(token), 'never shows the holder\'s token');
+  assert.strictEqual(at(`AGENT_LOCK_TOKEN=wrong ${commit}`).action, 'block');
+  assert.strictEqual(at(`AGENT_LOCK_TOKEN=${token} git commit -m x`).action, 'block', 'holding the lock does not lift the other rules');
 });
 
 test('block messages say how to do it right', () => {

@@ -22,7 +22,9 @@ function hooksDir(info) {
   try {
     const custom = execFileSync('git', ['-C', info.top, 'config', '--get', 'core.hooksPath'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     if (custom) return { dir: path.resolve(info.top, custom), custom: true };
-  } catch { /* not set */ }
+  } catch (e) {
+    if (e.status !== 1) throw e; // 1 = not set; anything else means we could not ask git
+  }
   return { dir: path.join(info.common, 'hooks'), custom: false };
 }
 

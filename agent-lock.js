@@ -34,19 +34,6 @@ function parse(argv) {
   return opts;
 }
 
-const ME = `node "${__filename.replace(/\\/g, '/')}"`;
-
-function howTo() {
-  const me = ME;
-  return [
-    'How to commit while other agents share this repo:',
-    `  1. ${me} acquire --name <task>        -> note token=<token>`,
-    '  2. AGENT_LOCK_TOKEN=<token> git commit -m "..." -- <your paths>',
-    '     (PowerShell: $env:AGENT_LOCK_TOKEN="<token>"; git commit -m "..." -- <your paths>)',
-    `  3. ${me} release --token <token>`,
-  ].join('\n');
-}
-
 function run(argv, env = process.env, out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`)) {
   const opts = parse(argv);
   const cmd = opts._[0];
@@ -62,7 +49,7 @@ function run(argv, env = process.env, out = (s) => process.stdout.write(`${s}\n`
       const r = lock.acquire(common, { name: opts.name || 'agent', agent: opts.agent || '', ttlMinutes: ttl, token });
       if (!r.ok) { out(`BLOCKED by ${lock.describe(r.holder)}`); return 3; }
       out(`ACQUIRED token=${r.token} ttl=${ttl}min${r.renewed ? ' (renewed)' : ''}`);
-      out(`release with: ${ME} release --token ${r.token}`);
+      out(`release with: ${lock.CLI} release --token ${r.token}`);
       return 0;
     }
     case 'renew': {
@@ -96,13 +83,9 @@ function run(argv, env = process.env, out = (s) => process.stdout.write(`${s}\n`
         err(`agent-lock: bypass logged (${reason})`);
         return 0;
       }
-      const r = lock.check(common, token);
-      if (r.state === 'mine') return 0;
-      if (r.state === 'held') err(`pre-commit refused: the commit lock is held by ${lock.describe(r.holder)}. Wait for it, or ask its holder.`);
-      else if (token) err('pre-commit refused: your lock token does not match an active lock (it may have expired). Acquire it again.');
-      else err('pre-commit refused: commits in this repository need the commit lock, and you are not holding it.');
-      err(howTo());
-      return 1;
+      const why = lock.refusal(common, token);
+      if (why) err(`pre-commit refused: ${why}`);
+      return why ? 1 : 0;
     }
     default:
       err('usage: node agent-lock.js acquire|renew|release|check|status|hook-check [--name x] [--ttl min] [--token t] [-C dir]');
