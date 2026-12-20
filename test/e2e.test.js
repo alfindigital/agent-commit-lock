@@ -86,6 +86,25 @@ test('install --require-lock: commits need the lock token', () => {
   assert.ok(!fs.existsSync(path.join(repo, '.git', 'agent-guard.json')));
 });
 
+test('a shared core.hooksPath does not lock repos that were never opted in', () => {
+  const shared = fs.realpathSync(fs.mkdtempSync(path.join(require('os').tmpdir(), 'agg-hooks-')));
+  const optedIn = makeRepo({ guarded: false });
+  const other = makeRepo({ guarded: false });
+  for (const r of [optedIn, other]) git(r, ['config', 'core.hooksPath', shared]);
+  assert.strictEqual(node('install.js', [optedIn, '--require-lock']).status, 0);
+  assert.ok(fs.existsSync(path.join(shared, 'pre-commit')));
+
+  const commit = (repo, file) => {
+    fs.writeFileSync(path.join(repo, file), 'x\n');
+    git(repo, ['add', file]);
+    return spawnSync('git', ['-C', repo, 'commit', '-q', '-m', file, '--', file],
+      { encoding: 'utf8', env: { ...GIT_ENV, AGENT_LOCK_TOKEN: '', AGENT_LOCK_BYPASS: '' } });
+  };
+  const free = commit(other, 'free.txt');
+  assert.strictEqual(free.status, 0, `repo without the marker must commit freely: ${free.stderr}`);
+  assert.notStrictEqual(commit(optedIn, 'locked.txt').status, 0, 'the opted-in repo still needs the lock');
+});
+
 test('the lock is shared across worktrees of one repo', () => {
   const repo = makeRepo();
   const wt = `${repo}-wt`;

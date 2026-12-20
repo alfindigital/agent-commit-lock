@@ -18,7 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const lock = require('./lib/lock');
-const { repoInfo } = require('./lib/repo');
+const { repoInfo, guardConfig } = require('./lib/repo');
 
 function parse(argv) {
   const opts = { _: [] };
@@ -75,6 +75,9 @@ function run(argv, env = process.env, out = (s) => process.stdout.write(`${s}\n`
       return 0;
     }
     case 'hook-check': {
+      // A pre-commit hook in a shared core.hooksPath also runs in repos that never opted in: leave those alone.
+      const config = guardConfig(info);
+      if (!config || !config.requireLock) return 0;
       const reason = env.AGENT_LOCK_BYPASS;
       if (reason) {
         // Human escape hatch: needs a reason, and every use is logged next to the lock.
